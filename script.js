@@ -227,6 +227,45 @@
     return fmt(price);
   }
 
+  /* ===================== ofertas por día de semana (panel) =====================
+     El local arma reglas tipo "miércoles, hamburguesas, 15% en estos
+     productos" desde Administración → Ofertas. Se calculan en vivo según
+     el día de hoy, no hace falta que el local las prenda/apague a mano. */
+  function todayWeekdayIdx() {
+    return (new Date().getDay() + 6) % 7; // 0=Lunes, igual que ADMIN.hours
+  }
+  function activeOffersForToday() {
+    var today = todayWeekdayIdx();
+    return (ADMIN.scheduledOffers || []).filter(function (o) {
+      return o.days && o.days.indexOf(today) !== -1;
+    });
+  }
+  function offersForCatToday(catSlug) {
+    return activeOffersForToday().filter(function (o) { return o.catSlug === catSlug; });
+  }
+  /* Devuelve el % más alto que aplica a este producto hoy, o null. */
+  function scheduledPctFor(catSlug, pid) {
+    var best = null;
+    offersForCatToday(catSlug).forEach(function (o) {
+      if (o.productIds && o.productIds.indexOf(pid) !== -1 && (best === null || o.percent > best)) best = o.percent;
+    });
+    return best;
+  }
+  /* Precio de oferta efectivo de un producto hoy: el de la oferta por día
+     si corresponde, si no el priceDiscount manual (cargado a mano), si no
+     ninguno. Se usa tanto para mostrar el precio tachado como para cobrar
+     en el carrito -- así lo que se muestra es lo mismo que se cobra. */
+  function effectiveDiscount(catSlug, p) {
+    var pct = scheduledPctFor(catSlug, p.id);
+    if (pct !== null) return Math.round(p.price * (1 - pct / 100));
+    if (typeof p.priceDiscount === 'number' && p.priceDiscount < p.price) return p.priceDiscount;
+    return null;
+  }
+  function chargePriceFor(catSlug, p) {
+    var d = effectiveDiscount(catSlug, p);
+    return d !== null ? d : p.price;
+  }
+
   /* Bloque colapsable e informativo de extras/toppings de un producto. */
   function extrasHtml(options) {
     if (!options || !options.length) return '';
@@ -363,7 +402,7 @@
         CART.push({
           id: 'l' + Date.now() + Math.random().toString(36).slice(2, 8),
           catSlug: c.slug, catName: c.name, group: p.group || '',
-          name: p.name, unitPrice: p.price, qty: 1, toppings: []
+          name: p.name, unitPrice: chargePriceFor(c.slug, p), qty: 1, toppings: []
         });
       }
       showAddedToast();
@@ -718,7 +757,7 @@
       '<button type="button" class="modal-close" data-modal-close>Cerrar</button>' +
       modalGalleryHtml(p) +
       '<h3 class="modal-title">' + escapeHtml(p.name) + '</h3>' +
-      '<p class="modal-price">' + priceHtml(p.price, p.priceDiscount) + '</p>' +
+      '<p class="modal-price">' + priceHtml(p.price, effectiveDiscount(MODAL.catSlug, p)) + '</p>' +
       (p.desc ? '<p class="modal-desc">' + escapeHtml(p.desc) + '</p>' : '') +
       groupsHtml +
       noteHtml +
@@ -775,7 +814,7 @@
     CART.push({
       id: 'l' + Date.now() + Math.random().toString(36).slice(2, 8),
       catSlug: MODAL.catSlug, catName: MODAL.catName, group: MODAL.group,
-      name: p.name, unitPrice: p.price, qty: MODAL.qty, toppings: toppings,
+      name: p.name, unitPrice: chargePriceFor(MODAL.catSlug, p), qty: MODAL.qty, toppings: toppings,
       note: (MODAL.note || '').trim()
     });
     saveCart();
@@ -1363,7 +1402,14 @@
     var catOn = ADMIN.catOn || {};
     var overrides = ADMIN.productOverrides || {};
     var customProducts = ADMIN.customProducts || {};
-    var out = data.filter(function (c) { return catOn[c.slug] !== false; });
+    /* Categorías nuevas creadas a mano desde el panel (Carta y precios →
+       + Agregar categoría). No vienen en data-carta.json: se agregan acá,
+       vacías, y se llenan abajo igual que cualquier categoría real con
+       los productos de customProducts[slug]. */
+    var customCats = (ADMIN.customCategories || []).map(function (cc) {
+      return { slug: cc.slug, name: cc.name, products: [] };
+    });
+    var out = data.concat(customCats).filter(function (c) { return catOn[c.slug] !== false; });
     out = out.map(function (c) {
       var products = c.products.slice();
       if (customProducts[c.slug] && customProducts[c.slug].length) {
@@ -1494,7 +1540,7 @@
       '<div class="promo-overlay__info">' +
       '<h2 class="promo-overlay__name">' + escapeHtml(p.name) + '</h2>' +
       (p.desc ? '<p class="promo-overlay__desc">' + escapeHtml(p.desc) + '</p>' : '') +
-      '<p class="promo-overlay__price">' + priceHtml(p.price, p.priceDiscount) + '</p>' +
+      '<p class="promo-overlay__price">' + priceHtml(p.price, effectiveDiscount(item.catSlug, p)) + '</p>' +
       (multi ? '<div class="promo-overlay__dots">' + dots + '</div>' : '') +
       '</div>' +
       '</div>'
@@ -1564,10 +1610,12 @@
       var meta = CAT_META[c.slug] || {};
       var delay = String((i % 3) * 70);
       var badge = meta.soloLocal ? '<span class="cat-card__badge">Solo en el local</span>' : '';
+      var offers = offersForCatToday(c.slug);
+      var offerBadge = offers.length ? '<span class="cat-card__badge cat-card__badge--offer">Hoy ' + Math.max.apply(null, offers.map(function (o) { return o.percent; })) + '% OFF</span>' : '';
       return (
         '<li data-reveal="' + delay + '">' +
         '<a href="/carta" class="cat-card" data-go-cat="' + c.slug + '">' +
-        '<div class="cat-card__photo photo-wrap" style="aspect-ratio:4/3">' + productImg(c.thumb, c.name, '4/3', c.name) + badge + '</div>' +
+        '<div class="cat-card__photo photo-wrap" style="aspect-ratio:4/3">' + productImg(c.thumb, c.name, '4/3', c.name) + badge + offerBadge + '</div>' +
         '<div class="cat-card__row"><h3 class="cat-card__name">' + escapeHtml(c.name) + '</h3><span class="cat-card__from">' + escapeHtml(from) + '</span></div>' +
         '<p class="cat-card__examples">' + escapeHtml(meta.examples || '') + '</p>' +
         '</a></li>'
@@ -1594,7 +1642,7 @@
         '<a href="/carta" class="top-card" data-go-cat="' + escapeHtml(pick.cat) + '">' +
         '<div class="top-card__photo photo-wrap" style="aspect-ratio:4/5">' + productImg(p.thumb, p.name, '4/5', p.name) + '</div>' +
         '<p class="top-card__cat">' + escapeHtml(pick.catName) + '</p>' +
-        '<div class="top-card__row"><h3 class="top-card__name">' + escapeHtml(p.name) + '</h3><span class="top-card__price">' + priceHtml(p.price, p.priceDiscount) + '</span></div>' +
+        '<div class="top-card__row"><h3 class="top-card__name">' + escapeHtml(p.name) + '</h3><span class="top-card__price">' + priceHtml(p.price, effectiveDiscount(pick.cat, p)) + '</span></div>' +
         '<p class="top-card__desc">' + escapeHtml(p.desc || '') + '</p>' +
         '</a>' +
         '<button type="button" class="btn-add btn-add--top" data-add-product data-cat="' + escapeHtml(pick.cat) + '" data-pid="' + escapeHtml(p.id) + '"' + (p.soldOut ? ' disabled' : '') + '>Agregar al pedido</button>' +
@@ -1631,6 +1679,8 @@
     el.innerHTML = CARTA_DATA.map(function (c) {
       var meta = CAT_META[c.slug] || {};
       var badge = meta.soloLocal ? '<p class="cat-section__badge">Solo en el local</p>' : '';
+      var offersToday = offersForCatToday(c.slug);
+      var offerBadge = offersToday.length ? '<p class="cat-section__badge cat-section__badge--offer">Hoy ' + Math.max.apply(null, offersToday.map(function (o) { return o.percent; })) + '% OFF en productos seleccionados</p>' : '';
 
       /* Agrupamos por el campo "group" del producto (puede ser ""). */
       var groupOrder = [];
@@ -1659,7 +1709,7 @@
             '<div class="cat-items__thumb photo-wrap">' + productImg(p.thumb, p.name, '1/1', p.name, photoFitFor(c.slug)) + '</div>' +
             '<div class="cat-items__main">' +
             '<div class="cat-items__toprow"><div class="cat-items__name">' + escapeHtml(p.name) + '</div>' +
-            '<span class="cat-items__price">' + priceHtml(p.price, p.priceDiscount) + '</span></div>' +
+            '<span class="cat-items__price">' + priceHtml(p.price, effectiveDiscount(c.slug, p)) + '</span></div>' +
             '<div class="cat-items__add">' + addControl + '</div>' +
             '</div></li>'
           );
@@ -1673,7 +1723,7 @@
         '<div class="cat-section__head">' +
         '<h2 class="h3 h3--big" data-reveal="0">' + escapeHtml(c.name) + '</h2>' +
         '<p class="cat-section__line" data-reveal="60">' + escapeHtml(meta.line1 || '') + '</p>' +
-        badge +
+        badge + offerBadge +
         '</div>' +
         '<div data-reveal="80" style="min-width:0">' + body + '</div>' +
         '</section>'

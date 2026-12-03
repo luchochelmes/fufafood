@@ -79,6 +79,8 @@
       productOverrides: {},
       catOn: {},
       customProducts: {},
+      customCategories: [],
+      scheduledOffers: [],
       topPicks: null,
       zones: defaultZones(),
       hours: defaultHours(),
@@ -179,8 +181,25 @@
   /* ===================== catálogo real ===================== */
   var CARTA_DATA = null; // array de categorías tal cual viene de data-carta.json, SIN overrides
 
+  /* Categorías reales (data-carta.json) + las creadas a mano desde el
+     panel ("+ Agregar categoría"), que no existen en ese archivo. */
+  function allCats() {
+    return (CARTA_DATA || []).concat(state.customCategories || []);
+  }
   function catBySlug(slug) {
-    return (CARTA_DATA || []).filter(function (c) { return c.slug === slug; })[0] || null;
+    return allCats().filter(function (c) { return c.slug === slug; })[0] || null;
+  }
+  function slugify(name) {
+    return (name || '').normalize('NFD').replace(/[̀-ͯ]/g, '')
+      .toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  }
+  function uniqueCatSlug(name) {
+    var base = slugify(name) || 'categoria';
+    var taken = function (s) { return allCats().some(function (c) { return c.slug === s; }); };
+    if (!taken(base)) return base;
+    var i = 2;
+    while (taken(base + '-' + i)) i++;
+    return base + '-' + i;
   }
   function allActiveProducts(catSlug) {
     var c = catBySlug(catSlug);
@@ -223,7 +242,7 @@
   }
   function findProductAnywhere(id) {
     var found = null;
-    (CARTA_DATA || []).forEach(function (c) {
+    allCats().forEach(function (c) {
       c.products.forEach(function (p) { if (p.id === id) found = p; });
       (state.customProducts[c.slug] || []).forEach(function (p) { if (p.id === id) found = p; });
     });
@@ -253,7 +272,7 @@
   }
 
   /* ===================== navegación entre secciones ===================== */
-  var SECTIONS = ['pedidos', 'carta', 'delivery', 'fotos', 'servicios'];
+  var SECTIONS = ['pedidos', 'carta', 'ofertas', 'delivery', 'fotos', 'servicios'];
   var currentSection = 'pedidos';
 
   function showSection(sec) {
@@ -684,8 +703,9 @@
   function renderCatTabs() {
     var el = byId('cat-tabs');
     if (!el || !CARTA_DATA) return;
-    if (!activeCatSlug) activeCatSlug = CARTA_DATA[0].slug;
-    el.innerHTML = CARTA_DATA.map(function (c) {
+    var cats = allCats();
+    if (!activeCatSlug) activeCatSlug = cats[0].slug;
+    el.innerHTML = cats.map(function (c) {
       return '<button type="button" data-cat="' + c.slug + '" class="' + (activeCatSlug === c.slug ? 'is-active' : '') + '">' + escapeHtml(c.name) + ' (' + catCount(c.slug) + ')</button>';
     }).join('');
     el.querySelectorAll('[data-cat]').forEach(function (btn) {
@@ -886,10 +906,12 @@
     if (!c) { wrap.innerHTML = ''; return; }
     var catOn = state.catOn[c.slug] !== false;
     var products = allActiveProducts(c.slug).filter(function (p) { return !isDeleted(p); });
+    var isCustomCat = (state.customCategories || []).some(function (cc) { return cc.slug === c.slug; });
 
     wrap.innerHTML =
       '<div class="adm-cat-head">' +
       '<label class="adm-switch"><input type="checkbox" id="cat-on-toggle"' + (catOn ? ' checked' : '') + '><span class="adm-switch__track"><span class="adm-switch__thumb"></span></span><span class="adm-switch__label">Mostrar en la web</span></label>' +
+      (isCustomCat ? '<button type="button" class="adm-btn adm-btn--sm adm-btn--danger" id="delete-cat-btn">Borrar categoría</button>' : '') +
       '</div>' +
       '<div id="prod-list"></div>' +
       '<button type="button" class="adm-btn adm-btn--outline" id="add-prod-btn">+ Agregar producto a ' + escapeHtml(c.name) + '</button>';
@@ -898,6 +920,18 @@
       state.catOn[c.slug] = e.target.checked;
       save();
       renderCatTabs();
+    });
+
+    var deleteCatBtn = byId('delete-cat-btn');
+    if (deleteCatBtn) deleteCatBtn.addEventListener('click', function () {
+      if (!window.confirm('¿Borrar la categoría "' + c.name + '" y todos sus productos? Esto no se puede deshacer.')) return;
+      state.customCategories = (state.customCategories || []).filter(function (cc) { return cc.slug !== c.slug; });
+      delete state.customProducts[c.slug];
+      activeCatSlug = null;
+      save();
+      renderCatTabs();
+      renderCatEditor();
+      renderFotos();
     });
 
     var list = byId('prod-list');
@@ -1017,6 +1051,133 @@
     renderCatEditor();
     initPctPanel();
     renderTopPicksEditor();
+    wireAddCategory();
+  }
+
+  function wireAddCategory() {
+    var btn = byId('add-cat-btn');
+    var input = byId('new-cat-name');
+    if (!btn || !input || btn.dataset.wired) return;
+    btn.dataset.wired = '1';
+    btn.addEventListener('click', function () {
+      var name = input.value.trim();
+      if (!name) { input.focus(); return; }
+      var slug = uniqueCatSlug(name);
+      state.customCategories = state.customCategories || [];
+      state.customCategories.push({ slug: slug, name: name, products: [] });
+      save();
+      input.value = '';
+      activeCatSlug = slug;
+      renderCatTabs();
+      renderCatEditor();
+      renderFotos();
+      renderOfertaForm();
+    });
+  }
+
+  /* ============================================================
+     OFERTAS — descuentos que se activan solos un día de la semana
+     (ej: miércoles, hamburguesas, 15%), sin que el local tenga que
+     prenderlos/apagarlos a mano. Se guardan en state.scheduledOffers;
+     script.js los aplica en vivo según el día de hoy.
+     ============================================================ */
+  function initOfertas() {
+    renderOfertaForm();
+    renderOfertasList();
+    var addBtn = byId('offer-add-btn');
+    if (addBtn && !addBtn.dataset.wired) {
+      addBtn.dataset.wired = '1';
+      addBtn.addEventListener('click', addOferta);
+    }
+  }
+
+  function renderOfertaForm() {
+    var sel = byId('offer-cat-select');
+    if (!sel || !CARTA_DATA) return;
+    var prevVal = sel.value;
+    var cats = allCats();
+    sel.innerHTML = cats.map(function (c) { return '<option value="' + escapeHtml(c.slug) + '">' + escapeHtml(c.name) + '</option>'; }).join('');
+    if (prevVal && cats.some(function (c) { return c.slug === prevVal; })) sel.value = prevVal;
+    if (!sel.dataset.wired) {
+      sel.dataset.wired = '1';
+      sel.addEventListener('change', renderOfertaProductList);
+    }
+    var daysEl = byId('offer-days');
+    if (daysEl && !daysEl.innerHTML) {
+      daysEl.innerHTML = DAY_NAMES.map(function (name, i) {
+        return '<label class="adm-check"><input type="checkbox" data-day="' + i + '"><span>' + escapeHtml(name) + '</span></label>';
+      }).join('');
+    }
+    renderOfertaProductList();
+  }
+
+  function renderOfertaProductList() {
+    var el = byId('offer-products');
+    var sel = byId('offer-cat-select');
+    if (!el || !sel || !sel.value) return;
+    var products = allActiveProducts(sel.value).filter(function (p) { return !isDeleted(p); });
+    if (!products.length) { el.innerHTML = '<p class="adm-hint">Esta categoría todavía no tiene productos.</p>'; return; }
+    el.innerHTML = products.map(function (p) {
+      return '<label class="adm-check"><input type="checkbox" data-pid="' + escapeHtml(p.id) + '"><span>' + escapeHtml(effectiveName(p)) + '</span></label>';
+    }).join('');
+  }
+
+  function addOferta() {
+    var sel = byId('offer-cat-select');
+    var pctInput = byId('offer-pct');
+    var catSlug = sel.value;
+    var cat = catBySlug(catSlug);
+    var pct = +pctInput.value;
+    var days = [];
+    document.querySelectorAll('#offer-days input[data-day]').forEach(function (chk) { if (chk.checked) days.push(+chk.getAttribute('data-day')); });
+    var pids = [];
+    document.querySelectorAll('#offer-products input[data-pid]').forEach(function (chk) { if (chk.checked) pids.push(chk.getAttribute('data-pid')); });
+    if (!pct || pct <= 0 || pct >= 100) { window.alert('Poné un porcentaje de descuento válido (1 a 90).'); return; }
+    if (!days.length) { window.alert('Elegí al menos un día de la semana.'); return; }
+    if (!pids.length) { window.alert('Elegí al menos un producto para la oferta.'); return; }
+    state.scheduledOffers = state.scheduledOffers || [];
+    state.scheduledOffers.push({ id: uid(), catSlug: catSlug, catName: cat ? cat.name : catSlug, productIds: pids, percent: pct, days: days });
+    save();
+    pctInput.value = '';
+    document.querySelectorAll('#offer-days input[data-day]').forEach(function (chk) { chk.checked = false; });
+    document.querySelectorAll('#offer-products input[data-pid]').forEach(function (chk) { chk.checked = false; });
+    renderOfertasList();
+  }
+
+  function ofertaSummaryHtml(o) {
+    var dayLabels = (o.days || []).slice().sort(function (a, b) { return a - b; }).map(function (i) { return DAY_NAMES[i]; }).join(', ');
+    var names = (o.productIds || []).map(function (pid) {
+      var p = findProductAnywhere(pid);
+      return p ? effectiveName(p) : '(producto borrado)';
+    });
+    return (
+      '<div class="adm-prod-row" data-offer-id="' + escapeHtml(o.id) + '">' +
+      '<div class="adm-prod-main">' +
+      '<strong>' + escapeHtml(o.catName || o.catSlug) + ' · ' + o.percent + '% OFF</strong>' +
+      '<p class="adm-hint" style="margin:4px 0 0">' + escapeHtml(dayLabels) + '</p>' +
+      '<p class="adm-hint" style="margin:4px 0 0">' + escapeHtml(names.join(', ')) + '</p>' +
+      '</div>' +
+      '<div class="adm-prod-side">' +
+      '<button type="button" class="adm-x-btn" data-role="delete-offer" title="Borrar oferta">×</button>' +
+      '</div>' +
+      '</div>'
+    );
+  }
+
+  function renderOfertasList() {
+    var el = byId('offers-list');
+    if (!el) return;
+    var offers = state.scheduledOffers || [];
+    if (!offers.length) { el.innerHTML = '<p class="adm-hint">Todavía no armaste ninguna oferta.</p>'; return; }
+    el.innerHTML = offers.map(ofertaSummaryHtml).join('');
+    el.querySelectorAll('[data-role="delete-offer"]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var id = btn.closest('[data-offer-id]').getAttribute('data-offer-id');
+        state.scheduledOffers = (state.scheduledOffers || []).filter(function (o) { return o.id !== id; });
+        save();
+        renderOfertasList();
+      });
+    });
   }
 
   function allRealProducts() {
@@ -1253,7 +1414,7 @@
       fotoSlotHtml('eventos', 'Eventos', state.photos.eventos, null)
     ].join('');
 
-    var catSlots = CARTA_DATA.map(function (c) {
+    var catSlots = allCats().map(function (c) {
       var cur = state.photos['cat-' + c.slug] || c.thumb;
       return fotoSlotHtml('cat-' + c.slug, c.name, cur, null);
     }).join('');
@@ -1423,6 +1584,7 @@
       fetch('./data-carta.json').then(function (r) { return r.json(); }).then(function (data) {
         CARTA_DATA = data;
         initCarta();
+        initOfertas();
         initDelivery();
         renderFotos();
         initServicios();

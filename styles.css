@@ -158,6 +158,7 @@ h1,h2,h3{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppe
 .cat-card:hover{transform:translateY(-4px)}
 .cat-card__photo{position:relative;border-radius:8px;overflow:hidden}
 .cat-card__badge{position:absolute;top:12px;right:12px;background:#E63B2E;color:#FFFFFF;border-radius:4px;padding:4px 10px;font-weight:700;font-size:13px}
+.cat-card__badge--offer{right:auto;left:12px;background:#2DB84C}
 .cat-card__row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-top:14px}
 .cat-card__name{font-family:Anton,Impact,sans-serif;font-weight:400;font-size:28px;line-height:1.05;text-transform:uppercase;margin:0}
 .cat-card__from{font-size:15px;font-weight:700;white-space:nowrap}
@@ -219,6 +220,7 @@ h1,h2,h3{font-family:Anton,Impact,sans-serif;font-weight:400;text-transform:uppe
 @media (min-width:1024px){.cat-section__head{position:sticky}}
 .cat-section__line{font-size:16px;line-height:1.55;margin:12px 0 0;max-width:30ch}
 .cat-section__badge{display:inline-block;margin:14px 0 0;background:#E63B2E;color:#FFFFFF;border-radius:4px;padding:4px 10px;font-weight:700;font-size:14px}
+.cat-section__badge--offer{background:#2DB84C;margin-left:8px}
 .cat-group{margin-bottom:28px}
 .cat-group__title{font-weight:700;font-size:16px;margin:0 0 4px}
 .cat-items{list-style:none;margin:0;padding:0}

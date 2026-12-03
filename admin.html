@@ -57,6 +57,7 @@
     <nav class="adm-nav" aria-label="Secciones">
       <button type="button" class="adm-nav__btn" data-section="pedidos">Pedidos<span class="adm-badge" id="badge-pedidos" hidden>0</span></button>
       <button type="button" class="adm-nav__btn" data-section="carta">Carta y precios</button>
+      <button type="button" class="adm-nav__btn" data-section="ofertas">Ofertas</button>
       <button type="button" class="adm-nav__btn" data-section="delivery">Delivery</button>
       <button type="button" class="adm-nav__btn" data-section="fotos">Fotos</button>
       <button type="button" class="adm-nav__btn" data-section="servicios">Servicios y horarios</button>
@@ -147,7 +148,42 @@
 
       <div class="adm-tabs" id="cat-tabs"></div>
 
+      <div class="adm-field-row" style="margin:0 0 20px">
+        <label class="adm-field"><span>Nueva categoría</span><input type="text" id="new-cat-name" placeholder="Ej: Postres"></label>
+        <button type="button" class="adm-btn adm-btn--outline" id="add-cat-btn">+ Agregar categoría</button>
+      </div>
+
       <div id="cat-editor"></div>
+    </section>
+
+    <!-- ---------- OFERTAS ---------- -->
+    <section class="adm-section" id="sec-ofertas" data-sec="ofertas" hidden>
+      <div class="adm-head">
+        <div>
+          <h1 class="adm-h1">Ofertas por día</h1>
+          <p class="adm-sub">Descuentos que se activan solos el día que elijas (ej: miércoles, hamburguesas, 15%). No hace falta prenderlos ni apagarlos a mano.</p>
+        </div>
+      </div>
+
+      <div class="adm-panel">
+        <h2 class="adm-h2">Nueva oferta</h2>
+        <div class="adm-field-row">
+          <label class="adm-field"><span>Categoría</span><select id="offer-cat-select"></select></label>
+          <label class="adm-field"><span>Descuento</span><input type="number" id="offer-pct" min="1" max="90" step="1" placeholder="15 (%)"></label>
+        </div>
+        <p class="adm-hint">¿Qué días se activa?</p>
+        <div class="adm-radio-row" id="offer-days"></div>
+        <p class="adm-hint">¿Qué productos de esa categoría entran en la oferta?</p>
+        <div class="adm-top-picks-grid" id="offer-products"></div>
+        <div class="adm-field-row" style="margin-top:16px">
+          <button type="button" class="adm-btn adm-btn--yellow" id="offer-add-btn">+ Agregar oferta</button>
+        </div>
+      </div>
+
+      <div class="adm-panel">
+        <h2 class="adm-h2">Ofertas activas</h2>
+        <div id="offers-list"></div>
+      </div>
     </section>
 
     <!-- ---------- DELIVERY ---------- -->
@@ -225,6 +261,7 @@
 <nav class="adm-bottomnav" id="adm-bottomnav" aria-label="Secciones" hidden>
   <button type="button" class="adm-bottomnav__btn" data-section="pedidos">Pedidos<span class="adm-badge" id="badge-pedidos-m" hidden>0</span></button>
   <button type="button" class="adm-bottomnav__btn" data-section="carta">Carta</button>
+  <button type="button" class="adm-bottomnav__btn" data-section="ofertas">Ofertas</button>
   <button type="button" class="adm-bottomnav__btn" data-section="delivery">Delivery</button>
   <button type="button" class="adm-bottomnav__btn" data-section="fotos">Fotos</button>
   <button type="button" class="adm-bottomnav__btn" data-section="servicios">Ajustes</button>
@@ -237,6 +274,6 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.0/dist/umd/supabase.js"></script>
 <script src="supabase-client.js?v=20261102m"></script>
-<script src="admin.js?v=20261113b"></script>
+<script src="admin.js?v=20261203a"></script>
 </body>
 </html>
