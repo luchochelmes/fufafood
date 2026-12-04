@@ -1599,9 +1599,9 @@
     }
   }
 
-  /* ===================== render: home categories grid ===================== */
-  function renderHomeCatGrid() {
-    var el = document.getElementById('home-cat-grid');
+  /* ===================== render: carta categories grid ===================== */
+  function renderCartaCatGrid() {
+    var el = document.getElementById('carta-cat-grid');
     if (!el) return;
     if (!CARTA_DATA) { el.innerHTML = '<li class="carta-loading">Cargando la carta…</li>'; return; }
     el.innerHTML = CARTA_DATA.map(function (c, i) {
@@ -1614,13 +1614,16 @@
       var offerBadge = offers.length ? '<span class="cat-card__badge cat-card__badge--offer">Hoy ' + Math.max.apply(null, offers.map(function (o) { return o.percent; })) + '% OFF</span>' : '';
       return (
         '<li data-reveal="' + delay + '">' +
-        '<a href="/carta" class="cat-card" data-go-cat="' + c.slug + '">' +
+        '<button type="button" class="cat-card" data-select-cat="' + c.slug + '">' +
         '<div class="cat-card__photo photo-wrap" style="aspect-ratio:4/3">' + productImg(c.thumb, c.name, '4/3', c.name) + badge + offerBadge + '</div>' +
         '<div class="cat-card__row"><h3 class="cat-card__name">' + escapeHtml(c.name) + '</h3><span class="cat-card__from">' + escapeHtml(from) + '</span></div>' +
-        '<p class="cat-card__examples">' + escapeHtml(meta.examples || '') + '</p>' +
-        '</a></li>'
+        '</button></li>'
       );
     }).join('');
+    el.querySelectorAll('[data-select-cat]').forEach(function (btn) {
+      btn.addEventListener('click', function () { selectCat(btn.getAttribute('data-select-cat')); });
+    });
+    updateCatGridActive();
   }
 
   /* ===================== render: home top products ===================== */
@@ -1654,22 +1657,9 @@
   /* ===================== render: carta ===================== */
   var activeCat = null;
 
-  function renderCartaChips() {
-    var el = document.getElementById('carta-chip-list');
-    if (!CARTA_DATA) { el.innerHTML = '<span class="carta-loading">Cargando la carta…</span>'; return; }
-    if (!activeCat) activeCat = CARTA_DATA[0].slug;
-    el.innerHTML = CARTA_DATA.map(function (c) {
-      return '<button type="button" class="chip" data-go-cat="' + c.slug + '">' + escapeHtml(c.name) + '</button>';
-    }).join('');
-    updateChipActive();
-    el.querySelectorAll('[data-go-cat]').forEach(function (btn) {
-      btn.addEventListener('click', function () { goCat(btn.getAttribute('data-go-cat')); });
-    });
-  }
-
-  function updateChipActive() {
-    document.querySelectorAll('#carta-chip-list .chip').forEach(function (btn) {
-      btn.classList.toggle('is-active', btn.getAttribute('data-go-cat') === activeCat);
+  function updateCatGridActive() {
+    document.querySelectorAll('#carta-cat-grid .cat-card').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-select-cat') === activeCat);
     });
   }
 
@@ -1731,11 +1721,16 @@
     }).join('');
   }
 
-  function goCat(id) {
+  /* Selecciona una categoría en la carta: muestra solo sus productos
+     (las demás secciones quedan ocultas) y baja la vista hasta ellos. */
+  function selectCat(id, opts) {
+    opts = opts || {};
     activeCat = id;
-    updateChipActive();
-    var el = document.getElementById('cat-' + id);
-    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - navPx() - 56, behavior: 'smooth' });
+    updateCatGridActive();
+    applyCartaSearch();
+    if (opts.scroll === false) return;
+    var el = document.getElementById('carta-categories');
+    if (el) window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - navPx() - 24, behavior: opts.first ? 'auto' : 'smooth' });
   }
 
   var pendingCat = null;
@@ -1752,16 +1747,6 @@
     var ot = e.target.closest('[data-order-type]');
     if (ot) CHECKOUT.tipo = ot.getAttribute('data-order-type');
   });
-
-  function spy() {
-    if (currentPage !== 'carta' || !CARTA_DATA) return;
-    var cur = CARTA_DATA[0].slug;
-    CARTA_DATA.forEach(function (c) {
-      var el = document.getElementById('cat-' + c.slug);
-      if (el && el.getBoundingClientRect().top < 180) cur = c.slug;
-    });
-    if (cur !== activeCat) { activeCat = cur; updateChipActive(); }
-  }
 
   /* ===================== render: delivery ===================== */
   var currentZone = null; // null = no query yet, -1 = not found, {i,b} = found
@@ -2072,9 +2057,7 @@
         scrollToSection(loc.seg, first);
       } else if (loc.page === 'carta' && pendingCat) {
         var id = pendingCat; pendingCat = null;
-        activeCat = id; updateChipActive();
-        var el2 = document.getElementById('cat-' + id);
-        if (el2) window.scrollTo({ top: el2.getBoundingClientRect().top + window.scrollY - navPx() - 56, behavior: 'auto' });
+        selectCat(id, { first: true });
       } else if (!first) {
         window.scrollTo({ top: 0, behavior: 'auto' });
       }
@@ -2203,21 +2186,40 @@
   function refreshCarta() {
     if (!RAW_CARTA_DATA) return;
     CARTA_DATA = applyAdminOverrides(RAW_CARTA_DATA);
-    renderHomeCatGrid();
+    renderCartaCatGrid();
     renderHomeTop();
-    renderCartaChips();
     renderCartaCategories();
     applyCartaSearch();
     renderHeroPromo();
   }
 
+  /* Sin búsqueda activa: solo se ve la categoría elegida en el grid de
+     cards (o ninguna, con el cartel de "elegí una categoría"). */
+  function applyCartaCategoryVisibility() {
+    document.querySelectorAll('#carta-categories .cat-section').forEach(function (sec) {
+      var visible = sec.id === 'cat-' + activeCat;
+      sec.hidden = !visible;
+      sec.querySelectorAll('.cat-group, .cat-items > li').forEach(function (n) { n.hidden = false; });
+    });
+    var hint = document.getElementById('carta-pick-hint');
+    if (hint) hint.hidden = !!activeCat;
+    var empty = document.getElementById('carta-search-empty');
+    if (empty) empty.hidden = true;
+  }
+
   /* Buscador de la carta: filtra los productos ya renderizados por nombre,
-     sin golpear el servidor ni perder el estado del stepper de cada fila. */
+     sin golpear el servidor ni perder el estado del stepper de cada fila.
+     Mientras se busca, se ignora la categoría elegida y se muestran
+     coincidencias de toda la carta; al borrar el buscador se vuelve a
+     mostrar solo la categoría activa. */
   function applyCartaSearch() {
     var input = document.getElementById('carta-search');
     if (!input) return;
     var raw = input.value.trim();
     var q = norm(raw);
+    if (!q) { applyCartaCategoryVisibility(); return; }
+    var hint = document.getElementById('carta-pick-hint');
+    if (hint) hint.hidden = true;
     var anyVisible = false;
     document.querySelectorAll('#carta-categories .cat-section').forEach(function (sec) {
       var secVisible = false;
@@ -2225,7 +2227,7 @@
         var grpVisible = false;
         grp.querySelectorAll('.cat-items > li').forEach(function (li) {
           var hay = li.getAttribute('data-search') || '';
-          var match = !q || hay.indexOf(q) !== -1;
+          var match = hay.indexOf(q) !== -1;
           li.hidden = !match;
           if (match) grpVisible = true;
         });
@@ -2237,20 +2239,13 @@
     });
     var empty = document.getElementById('carta-search-empty');
     if (empty) {
-      if (q && !anyVisible) {
+      if (!anyVisible) {
         empty.hidden = false;
         empty.innerHTML = 'No encontramos "' + escapeHtml(raw) + '". <button type="button" class="carta-search-empty__btn" data-clear-carta-search>Ver toda la carta</button>';
       } else {
         empty.hidden = true;
       }
     }
-    /* Con una búsqueda activa el chip de categoría que había quedado
-       marcado por el scroll ya no tiene sentido (esa sección puede estar
-       oculta); se lo saca mientras haya texto en el buscador. */
-    document.querySelectorAll('#carta-chip-list .chip').forEach(function (btn) {
-      if (q) btn.classList.remove('is-active');
-    });
-    if (!q) updateChipActive();
   }
 
   function initCartaSearch() {
@@ -2368,15 +2363,13 @@
       refreshCarta();
       if (currentPage === 'carta' && pendingCat) {
         var id = pendingCat; pendingCat = null;
-        activeCat = id; updateChipActive();
-        var el3 = document.getElementById('cat-' + id);
-        if (el3) window.scrollTo({ top: el3.getBoundingClientRect().top + window.scrollY - navPx() - 56, behavior: 'auto' });
+        selectCat(id, { first: true });
       }
       if (deepLinkSectionId) setTimeout(function () { scrollToSection(deepLinkSectionId, true); }, 60);
       setTimeout(reveal, 60);
     }).catch(function (err) {
       var msg = '<p class="carta-loading">No pudimos cargar la carta. Probá recargar la página.</p>';
-      ['home-cat-grid', 'home-top-grid', 'carta-chip-list', 'carta-categories'].forEach(function (id) {
+      ['carta-cat-grid', 'home-top-grid', 'carta-categories'].forEach(function (id) {
         var el = document.getElementById(id);
         if (el) el.innerHTML = msg;
       });
@@ -2393,7 +2386,6 @@
     document.getElementById('zone-form').addEventListener('submit', checkZone);
     document.getElementById('barrio-input').addEventListener('change', function () { currentZone = null; renderZoneResult(); });
 
-    window.addEventListener('scroll', spy, { passive: true });
     window.addEventListener('resize', function () {
       if (isDesk()) closeMenu();
       layoutBottomBars();
